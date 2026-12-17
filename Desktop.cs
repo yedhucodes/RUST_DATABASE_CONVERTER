@@ -1,0 +1,185 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using System.Data;
+using System.Diagnostics;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+using Forms=System.Windows.Forms;
+
+class TableInfo {public string name{get;set;} public string[] columns{get;set;} public string[][] rows{get;set;}}
+class Desktop{
+ Window w;
+ ListBox files,tables;
+ TextBox log,dest;
+ PasswordBox password;
+ ProgressBar bar;
+ TextBlock status;
+ bool busy; volatile bool stop; string flag;
+ string folder,engine;
+ Dictionary<string,List<CheckBox>> choices=new Dictionary<string,List<CheckBox>>();
+ JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=int.MaxValue};
+ T Get<T>(string id){return (T)w.FindName(id);}
+ Button Btn(string id){return Get<Button>(id);}
+ void Note(string text){w.Dispatcher.Invoke(()=>{log.AppendText("\r\n"+text);log.ScrollToEnd();status.Text=text;});}
+ void Add(string[] paths){
+  foreach(var p in paths)if((File.Exists(p)||p.StartsWith("ODBC:")) && !files.Items.Contains(p)){
+   files.Items.Add(p);files.SelectedItem=p;
+  }
+  status.Text=files.Items.Count+" sources in queue";
+ }
+ void ShowTables(){
+  tables.Items.Clear();
+  Get<DataGrid>("Preview").ItemsSource=null;
+  string p=files.SelectedItem as string;
+  bool has=p!=null&&choices.ContainsKey(p);
+  Get<Border>("Empty").Visibility=has?Visibility.Collapsed:Visibility.Visible;
+  if(has){foreach(var check in choices[p])tables.Items.Add(check);tables.SelectedIndex=0;}
+  Get<TextBlock>("Hint").Text=has?"Checked tables will be exported. Preview shows encoded values up to 120 characters.":"Inspect to choose tables. By default all user tables are exported.";
+ }
+ void Grid(){
+  var box=tables.SelectedItem as CheckBox;if(box==null)return;
+  var t=(TableInfo)box.Tag;
+  var dt=new DataTable();
+  for(int i=0;i<t.columns.Length;i++)dt.Columns.Add("C"+i);
+  foreach(var r in t.rows)dt.Rows.Add(r);
+  var grid=Get<DataGrid>("Preview");
+  grid.ItemsSource=null;grid.Columns.Clear();grid.AutoGenerateColumns=false;
+  for(int i=0;i<t.columns.Length;i++)grid.Columns.Add(new DataGridTextColumn{Header=t.columns[i],Binding=new System.Windows.Data.Binding("C"+i),MaxWidth=300});
+  grid.ItemsSource=dt.DefaultView;
+ }
+ static string Q(string s){return "\""+s+"\"";}
+ string Call(string args,string secret){
+  var info=new ProcessStartInfo(engine,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardInput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
+  info.EnvironmentVariables["DB_GUI"]="1";info.EnvironmentVariables["DATABRIDGE_STOP"]=flag;
+  using(var p=Process.Start(info)){
+   var errors=p.StandardError.ReadToEndAsync();
+   byte[] pass=Encoding.UTF8.GetBytes(secret+"\n");
+   try{p.StandardInput.BaseStream.Write(pass,0,pass.Length);}catch(IOException){}finally{Array.Clear(pass,0,pass.Length);p.StandardInput.Close();}
+   string line,preview=null;
+   while((line=p.StandardOutput.ReadLine())!=null){
+    if(line.StartsWith("PREVIEW "))preview=line.Substring(8);
+    else if(!line.StartsWith("DataBridge "))Note(line);
+   }
+   p.WaitForExit();if(p.ExitCode!=0)throw new Exception(errors.Result);
+   return preview;
+  }
+ }
+ async Task Run(bool inspect){
+  if(busy)return;
+  string[] paths=inspect?new[]{files.SelectedItem as string}:files.Items.Cast<string>().ToArray();
+  if(paths.Length==0||paths[0]==null){Note("Add a source first.");return;}
+  busy=true;stop=false;flag=Path.Combine(folder,Guid.NewGuid().ToString("N")+".stop");Btn("Cancel").Visibility=Visibility.Visible;Get<Grid>("Editor").IsEnabled=false;Btn("Convert").IsEnabled=false;
+  bar.IsIndeterminate=true;log.Clear();
+  int ok=0,attempted=0;
+  try{
+   string fmt=inspect?"inspect":Get<RadioButton>("CSV").IsChecked==true?"csv":"xlsx";
+   string secret=password.Password;
+   foreach(string file in paths){
+    if(stop)break; attempted++;string tmp=Path.Combine(folder,Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(tmp);
+    try{
+     string ext=Path.GetExtension(file).ToLowerInvariant();
+     bool driver=file.StartsWith("ODBC:")||new[]{".mdb",".accdb",".dbf",".bak",".bacpac"}.Contains(ext);
+     string instance="",tool="";
+     if(!file.StartsWith("ODBC:")&&(ext==".bak"||ext==".bacpac")){
+      instance=Microsoft.VisualBasic.Interaction.InputBox("Trusted backups only. Enter a dedicated isolated local SQL Server instance name. DataBridge will create, check and drop a temporary database. Never use a production server.","Temporary SQL restore");
+      if(instance=="")throw new Exception("Restore cancelled.");
+      if(ext==".bacpac"){
+       var pick=new OpenFileDialog{Filter="Microsoft SqlPackage|SqlPackage.exe",Title="Choose your trusted SqlPackage.exe"};
+       if(pick.ShowDialog()!=true||!String.Equals(Path.GetFileName(pick.FileName),"SqlPackage.exe",StringComparison.OrdinalIgnoreCase))throw new Exception("SqlPackage required.");
+       tool=pick.FileName;
+      }
+     }
+     Note("Processing "+file);
+     string input=driver?Path.Combine(tmp,"rows.bridge"):file;
+     string destDir=dest.Text;
+     string label=driver?"Database":Path.GetFileNameWithoutExtension(file);if(label.Length>45)label="Source";string output=Path.Combine(destDir,label+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,6));
+     string args=Q(input)+" "+fmt+" "+Q(output);
+     if(!inspect&&choices.ContainsKey(file)){
+      var selected=choices[file].Where(x=>x.IsChecked==true).Select(x=>((TableInfo)x.Tag).name).ToArray();
+      if(selected.Length==0)throw new Exception("Select at least one table.");
+      var list=Path.Combine(tmp,"tables.json");
+      File.WriteAllText(list,json.Serialize(selected));args+=" "+Q(list);
+     }
+     string preview=await Task.Run(()=>{
+      if(driver)Drivers.Stage(file,input,msg=>{Note(msg);},instance,tool);if(stop)throw new Exception("Cancelled.");
+      return Call(args,driver?"":secret);
+     });
+     if(inspect){
+      choices[file]=json.Deserialize<TableInfo[]>(preview).Select(t=>new CheckBox{Content=t.name,IsChecked=true,Tag=t,Padding=new Thickness(4),ToolTip=t.name}).ToList();
+      ShowTables();Note(choices[file].Count+" tables found.");
+     }else{Btn("Open").IsEnabled=true;Note("Saved "+output);}
+     if(driver||new[]{".sql",".csv",".tsv",".psv",".bridge",".bac",".dat",".bin"}.Contains(ext))Note("Checks cover imported rows only. Original source fidelity is unverified.");
+     ok++;
+    }catch(Exception ex){Note("Failed • "+ex.Message);}
+    finally{try{Directory.Delete(tmp,true);}catch{Note("Could not clear temporary folder "+tmp);}}
+   }
+  }catch(Exception ex){Note(ex.Message);}
+  finally{
+   busy=false;Btn("Cancel").Visibility=Visibility.Collapsed;Get<Grid>("Editor").IsEnabled=true;Btn("Convert").IsEnabled=true;bar.IsIndeterminate=false;bar.Value=100.0*ok/paths.Length;
+   status.Text=ok+" of "+paths.Length+(inspect?" inspected":" exported")+"   •   "+(attempted-ok)+" incomplete   /   "+(paths.Length-attempted)+" skipped";
+  }
+ }
+ [STAThread] static int Main(string[] args){
+  var d=new Desktop();
+  try{return d.Start(args);}
+  catch(Exception ex){if(args.Contains("--test"))Console.Error.WriteLine(ex);else MessageBox.Show(ex.Message,"DataBridge");return 1;}
+  finally{if(d.folder!=null)try{Directory.Delete(d.folder,true);}catch{}}
+ }
+ int Start(string[] args){
+  var app=new Application();
+  var asm=Assembly.GetExecutingAssembly();
+  using(var x=asm.GetManifestResourceStream("Desktop.xaml"))w=(Window)XamlReader.Load(x);
+  folder=Path.Combine(Path.GetTempPath(),"DataBridge-"+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(folder);
+  engine=Path.Combine(folder,"engine.exe");
+  using(var output=File.Create(engine))using(var input=asm.GetManifestResourceStream("engine"))input.CopyTo(output);
+  files=Get<ListBox>("Files");tables=Get<ListBox>("Tables");log=Get<TextBox>("Log");password=Get<PasswordBox>("Password");bar=Get<ProgressBar>("Progress");status=Get<TextBlock>("Status");
+  dest=Get<TextBox>("Dest");dest.Text=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+  Btn("Add").Click+=(s,e)=>{var dlg=new OpenFileDialog{Multiselect=true,Filter="All files|*.*"};if(dlg.ShowDialog()==true)Add(dlg.FileNames);};
+  Btn("Clear").Click+=(s,e)=>{files.Items.Clear();choices.Clear();password.Clear();ShowTables();status.Text="Queue cleared";};
+  Btn("Connect").Click+=(s,e)=>{string dsn=Microsoft.VisualBasic.Interaction.InputBox("Name of an existing 64-bit read-only ODBC data source. Use a stable snapshot. Only driver output can be verified.","Add ODBC source");if(dsn!="")Add(new[]{"ODBC:"+dsn});};
+  Btn("Browse").Click+=(s,e)=>{using(var dlg=new Forms.FolderBrowserDialog()){if(dlg.ShowDialog()==Forms.DialogResult.OK)dest.Text=dlg.SelectedPath;}};
+  Btn("Open").Click+=(s,e)=>Process.Start("explorer.exe",Q(dest.Text));
+  Btn("Cancel").Click+=(s,e)=>{stop=true;File.WriteAllText(flag,"");Note("Stopping at the next checkpoint. Driver operations may need to finish.");};
+  Btn("Inspect").Click+=async(s,e)=>await Run(true);
+  Btn("Convert").Click+=async(s,e)=>await Run(false);
+  files.SelectionChanged+=(s,e)=>ShowTables();tables.SelectionChanged+=(s,e)=>Grid();
+  w.Drop+=(s,e)=>{if(!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))Add((string[])e.Data.GetData(DataFormats.FileDrop));};
+  w.Closing+=(s,e)=>{if(busy){e.Cancel=true;Note("Wait for the active job to finish before closing.");}};
+  if(args.Contains("--test")){
+   w.Loaded+=async(s,e)=>{
+    try{
+     if(args.Length>1){
+ w.UpdateLayout();
+ var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)w.ActualWidth,(int)w.ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+ bmp.Render((System.Windows.Media.Visual)w.Content);
+ var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+ using(var stream=File.Create(args[1]))png.Save(stream);
+ }
+ dest.Text=folder;
+     var path=Path.Combine(folder,"test.csv");File.WriteAllText(path,"id,name\n0001,One\n");
+     Add(new[]{path});await Run(true);
+     if(tables.Items.Count!=1||Get<DataGrid>("Preview").Items.Count!=1)throw new Exception(log.Text);
+     await Run(false);
+     if(Directory.GetFiles(folder,"verification.json",SearchOption.AllDirectories).Length!=1)throw new Exception(log.Text);
+     if(args.Length>2){
+ Add(new[]{Path.GetFullPath(args[2])});await Run(true);
+ if(tables.Items.Count==0)throw new Exception(log.Text);
+ }
+ app.Shutdown(0);
+    }catch(Exception ex){Console.Error.WriteLine(ex);app.Shutdown(2);}
+   };
+   w.ShowInTaskbar=false;w.Opacity=0;
+  }else Add(args);
+  return app.Run(w);
+ }
+}

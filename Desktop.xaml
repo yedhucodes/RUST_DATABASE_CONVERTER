@@ -1,0 +1,48 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="DataBridge   /   Database converter" Width="1120" Height="760" MinHeight="680" MinWidth="980" WindowStartupLocation="CenterScreen" Background="#F3F5F9" FontFamily="Segoe UI" FontSize="14" Foreground="#172945" AllowDrop="True">
+<Window.Resources>
+<Style TargetType="Button">
+<Setter Property="Background" Value="#E8EFFA"/><Setter Property="Foreground" Value="#244881"/><Setter Property="Padding" Value="15,10"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".82"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style TargetType="TextBox"><Setter Property="BorderBrush" Value="#CFD8E6"/><Setter Property="Padding" Value="8,7"/></Style>
+<Style TargetType="Border" x:Key="card" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="20"/></Style>
+</Window.Resources>
+<DockPanel Background="#F3F5F9">
+<Border DockPanel.Dock="Top" Background="#132442" Padding="26,17">
+<DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#91E5D2" VerticalAlignment="Center" Text="●   Desktop edition     /     v0.2"/>
+<TextBlock FontSize="23" FontWeight="Bold" Foreground="White"><Run Foreground="#74DECE">⇄&#160;&#160;</Run>DataBridge<Run Foreground="#9FB2D1" FontSize="15" FontWeight="Normal">&#160;&#160;&#160;/&#160;&#160;Database converter</Run></TextBlock></DockPanel></Border>
+<Border DockPanel.Dock="Bottom" Background="White" Padding="26,16">
+<DockPanel>
+<Button Name="Convert" DockPanel.Dock="Right" Background="#215DDB" Foreground="White" FontSize="15" Padding="26,12" Content="Export files  →"/>
+<Button Name="Cancel" DockPanel.Dock="Right" Content="Stop" Margin="0,0,12,0" Visibility="Collapsed"/><Button Name="Open" DockPanel.Dock="Right" Margin="0,0,12,0" Content="Open folder" IsEnabled="False"/>
+<StackPanel Margin="0,0,24,0" VerticalAlignment="Center"><TextBlock Name="Status" Text="Choose a file or drop it anywhere in this window." TextTrimming="CharacterEllipsis"/><ProgressBar Name="Progress" Margin="0,9,0,0" Foreground="#0C9486" Height="5" BorderThickness="0"/></StackPanel>
+</DockPanel></Border>
+<Grid Margin="22" Name="Editor"><Grid.ColumnDefinitions><ColumnDefinition Width="306"/><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<Border Style="{StaticResource card}"><DockPanel>
+<StackPanel DockPanel.Dock="Top">
+<TextBlock FontSize="18" FontWeight="SemiBold" Text="Source files" Margin="0,0,0,14"/>
+<DockPanel><Button DockPanel.Dock="Right" Name="Clear" Content="Clear" Margin="8,0,0,0"/><Button Name="Add" Content="＋  Add files"/></DockPanel>
+<Button Name="Connect" Content="Connect via ODBC" Background="White" Margin="0,3,0,6" Padding="8,6"/>
+</StackPanel>
+<StackPanel DockPanel.Dock="Bottom">
+<TextBlock Text="ZIP password  ·  optional" Foreground="#556883" Margin="0,12,0,6"/><PasswordBox Name="Password" Padding="8,6" BorderBrush="#CFD8E6"/>
+<TextBlock FontSize="17" FontWeight="SemiBold" Text="Export settings" Margin="0,18,0,12"/>
+<StackPanel Orientation="Horizontal"><RadioButton Name="CSV" GroupName="Format" IsChecked="True" Content="CSV" Margin="0,0,24,0"/><RadioButton Name="Excel" GroupName="Format" Content="Excel (.xlsx)"/></StackPanel>
+<TextBlock Text="Destination folder" Margin="0,15,0,6" Foreground="#556883"/>
+<DockPanel><Button DockPanel.Dock="Right" Name="Browse" Content="…" Margin="6,0,0,0" Padding="12,6"/><TextBox Name="Dest" IsReadOnly="True"/></DockPanel>
+<TextBlock TextWrapping="Wrap" Foreground="#657891" FontSize="12" Margin="0,9,0,0" Text="Each source gets a new folder with one file per table and a verification report."/>
+</StackPanel>
+<ListBox Name="Files" BorderBrush="#E2E8F2" Padding="3" ScrollViewer.HorizontalScrollBarVisibility="Disabled"><ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" ToolTip="{Binding}" Padding="3" FontSize="12"/></DataTemplate></ListBox.ItemTemplate></ListBox>
+</DockPanel></Border>
+<Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="145"/></Grid.RowDefinitions>
+<Border Style="{StaticResource card}"><DockPanel>
+<DockPanel DockPanel.Dock="Top" Margin="0,0,0,15"><Button Name="Inspect" DockPanel.Dock="Right" Content="Inspect source"/><TextBlock VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Text="Table preview"/></DockPanel>
+<TextBlock DockPanel.Dock="Bottom" Name="Hint" Text="Inspect to choose tables. By default all user tables are exported." TextWrapping="Wrap" FontSize="12" Foreground="#586D89" Margin="0,13,0,0"/>
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="164"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<ListBox Name="Tables" BorderBrush="#E2E8F2" Padding="4"/>
+<DataGrid Grid.Column="1" Name="Preview" IsReadOnly="True" AutoGenerateColumns="True" HeadersVisibility="Column" RowHeight="30" ColumnHeaderHeight="34" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EDF1F6" BorderThickness="0" Background="#F7F9FD" AlternatingRowBackground="#F4F8FD" Margin="10,0,0,0"/>
+<Border Name="Empty" Grid.ColumnSpan="2" Background="#F7F9FD" CornerRadius="9" Padding="24">
+<StackPanel VerticalAlignment="Center"><TextBlock Text="▦" HorizontalAlignment="Center" Foreground="#2461CA" FontSize="43"/><TextBlock Text="Explore your data" FontWeight="SemiBold" FontSize="19" HorizontalAlignment="Center" Margin="0,10"/><TextBlock Text="Select a source and click Inspect source to preview up to eight rows per table." TextWrapping="Wrap" TextAlignment="Center" MaxWidth="335" Foreground="#556883"/></StackPanel></Border>
+</Grid></DockPanel></Border>
+<Border Grid.Row="1" Style="{StaticResource card}" Margin="0,16,0,0" Padding="18,12"><DockPanel><TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Activity" Margin="0,0,0,5"/><TextBox Name="Log" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Foreground="#425574" VerticalScrollBarVisibility="Auto" Padding="0" FontSize="13" Text="SQLite, ZIP, SQLite SQL, CSV, TSV and PSV. 7Z and RAR use 7-Zip. Access and DBF use local drivers. SQL Server backup imports require an isolated instance."/></DockPanel></Border>
+</Grid></Grid></DockPanel></Window>

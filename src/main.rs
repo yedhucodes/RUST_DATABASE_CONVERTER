@@ -1,5 +1,6 @@
 mod archive;
 mod audit;
+mod category;
 mod export;
 mod import;
 mod input;
@@ -28,7 +29,7 @@ fn ask(label: &str) -> Result<String> {
     Ok(s.trim().trim_matches('"').to_owned())
 }
 fn run(args: Vec<String>) -> Result<()> {
-    println!("DataBridge 0.3   |   Data to CSV or Excel");
+    println!("DataBridge 0.5   |   Data to CSV or Excel");
     if args.len() == 2 && args[0] == "--verify" {
         return audit::check(std::path::Path::new(&args[1]));
     }
@@ -104,6 +105,23 @@ fn run(args: Vec<String>) -> Result<()> {
         tables.iter().all(|(_, kind)| kind == "table"),
         "Virtual or shadow tables unsupported"
     );
+    let profile: std::collections::BTreeMap<String, String> =
+        match env::var_os("DATABRIDGE_PROFILE") {
+            Some(path) => serde_json::from_slice(&fs::read(path)?)?,
+            None => Default::default(),
+        };
+    ensure!(
+        profile
+            .values()
+            .all(|g| category::GROUPS.contains(&g.as_str())),
+        "Unknown category in local profile"
+    );
+    let classify = |name: &str| {
+        profile
+            .get(name)
+            .map(String::as_str)
+            .unwrap_or_else(|| category::guess(name))
+    };
     if fmt == "inspect" {
         let mut preview = vec![];
         for (name, _) in &tables {
@@ -131,13 +149,21 @@ fn run(args: Vec<String>) -> Result<()> {
                         .collect::<Result<Vec<_>>>()?,
                 );
             }
-            preview.push(serde_json::json!({"name":name,"columns":cols,"rows":sample}));
+            preview.push(serde_json::json!({"name":name,"category":classify(name),"groups":category::GROUPS,"columns":cols,"rows":sample}));
         }
         println!("PREVIEW {}", serde_json::to_string(&preview)?);
         return Ok(());
     }
+    let grouped = env::var_os("DB_GUI").is_some();
+    let mut overrides = std::collections::BTreeMap::<String, String>::new();
     let selected: Vec<String> = if let Some(file) = args.get(3) {
-        serde_json::from_slice(&fs::read(file)?)?
+        let bytes = fs::read(file)?;
+        if grouped && bytes.first() == Some(&b'{') {
+            overrides = serde_json::from_slice(&bytes)?;
+            overrides.keys().cloned().collect()
+        } else {
+            serde_json::from_slice(&bytes)?
+        }
     } else {
         tables.iter().map(|t| t.0.clone()).collect()
     };
@@ -156,15 +182,36 @@ fn run(args: Vec<String>) -> Result<()> {
             continue;
         }
         println!("[{}/{}] {:?}", i + 1, tables.len(), name);
-        report.push(
-            export::table(&db, name, stage.path(), i + 1, fmt == "xlsx")
-                .with_context(|| format!("Table {name:?}"))?,
-        );
+        let write = |xlsx| {
+            export::table(&db, name, stage.path(), i + 1, xlsx)
+                .with_context(|| format!("Table {name:?}"))
+        };
+        let mut record = write(fmt == "xlsx")?;
+        if record["retry_csv"] == true {
+            println!("Excel size limit in {name:?}. Saving the complete table as CSV.");
+            record = write(false)?;
+            record["fallback"] = "Excel size limit".into();
+        }
+        if grouped {
+            let group = overrides
+                .get(name)
+                .map(String::as_str)
+                .unwrap_or_else(|| classify(name));
+            category::organize(stage.path(), &mut record, group, i + 1)?;
+        }
+        report.push(record);
+    }
+    if grouped {
+        category::index(stage.path(), &report)?;
+    }
+    let count = report.iter().filter(|r| r["fallback"].is_string()).count();
+    if count > 0 {
+        println!("{count} table(s) saved as CSV because of Excel limits.");
     }
     fs::write(
         stage.path().join("verification.json"),
         serde_json::to_vec_pretty(
-            &serde_json::json!({"status":"typed read-back matched","source":if staged{ext.as_str()}else{"SQLite"},"scope":if staged{"staged records only, original import unverified"}else{"selected SQLite rows"},"version":3,"tables":report}),
+            &serde_json::json!({"status":"typed read-back matched","source":if staged{ext.as_str()}else{"SQLite"},"scope":if staged{"staged records only, original import unverified"}else{"selected SQLite rows"},"version":5,"tables":report}),
         )?,
     )?;
     checkpoint()?;

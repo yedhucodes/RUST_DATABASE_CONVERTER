@@ -4,3 +4,15 @@
 __pycache__/
 *.pyc
 .env
+Profiles/
+*.bak
+*.bacpac
+*.bridge
+*.mdf
+*.ldf
+*.csv
+*.xlsx
+*.types
+checksums.json
+verification.json
+*.log

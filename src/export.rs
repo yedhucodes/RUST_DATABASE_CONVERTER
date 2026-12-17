@@ -223,6 +223,13 @@ pub fn table(db: &Connection, name: &str, dir: &Path, id: usize, xlsx: bool) -> 
         }
         if xlsx {
             let size = fields.iter().map(String::len).sum::<usize>();
+            if size + if n == 0 { 0 } else { header_size } > 64 * 1024 * 1024
+                || fields
+                    .iter()
+                    .any(|s| s.len() > 32767 && s.encode_utf16().count() > 32767)
+            {
+                return Ok(json!({"retry_csv":true}));
+            }
             if n == 0 || (sheet_row + 1) * width > 1_000_000 || bytes + size > 64 * 1024 * 1024 {
                 sheets += 1;
                 let w = book.add_worksheet_with_constant_memory();

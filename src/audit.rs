@@ -9,13 +9,33 @@ use std::{
 
 fn inventory(dir: &Path) -> Result<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
-    for item in fs::read_dir(dir)? {
-        let item = item?;
+    let mut files = vec![];
+    for entry in fs::read_dir(dir)? {
+        let item = entry?;
+        if item.file_type()?.is_dir() {
+            let folder = item
+                .file_name()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("Invalid folder name"))?;
+            ensure!(
+                folder == "Metadata" || crate::category::GROUPS.contains(&folder.as_str()),
+                "Unexpected directory"
+            );
+            for sub in fs::read_dir(item.path())? {
+                files.push(sub?)
+            }
+        } else {
+            files.push(item)
+        }
+    }
+    for item in files {
         ensure!(item.file_type()?.is_file(), "Unexpected directory or link");
         let name = item
-            .file_name()
-            .into_string()
-            .map_err(|_| anyhow::anyhow!("Invalid filename"))?;
+            .path()
+            .strip_prefix(dir)?
+            .to_str()
+            .context("Invalid filename")?
+            .replace('\\', "/");
         if name == "checksums.json" {
             continue;
         }

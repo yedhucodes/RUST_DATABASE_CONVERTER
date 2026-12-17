@@ -1,4 +1,4 @@
-# DataBridge 0.3 for Windows x64
+# DataBridge 0.5 for Windows x64
 
 ## Desktop application
 
@@ -13,7 +13,17 @@ For encrypted ZIP files enter the known password before inspection and export. C
 - SQL files require SQLite semantics and a UTF-8 dump under 128 MiB. Imports run in a temporary database with an authorizer restricting operations. Use only trusted SQLite scripts. Other SQL dialects may parse differently and lose information. Use native engines for those.
 - For known fixed-width BAC, DAT or BIN files place a matching layout beside the file. For example, ledger.bac with ledger.layout.json containing [["code",3,"text"],["payload",8,"bytes"]] reads repeating 11-byte records. No header, delimiters or padding removal. Text is UTF-8. A supplied layout takes precedence over signature detection. An incorrect layout can produce incorrect rows.
 - GUI only. DBF preview was tested using a simple dBASE file. Access and DBF require matching x64 Microsoft ODBC drivers. Connect via ODBC accepts an existing named DSN configured for read-only access. MySQL, Firebird, PostgreSQL and other servers require compatible drivers and a consistent database snapshot. DSN compatibility and Access have not been verified. Drivers may omit objects, convert values or lack transaction consistency. Scalar values become invariant text, binary stays binary and NULL stays NULL.
-- Experimental GUI only. A single full BAK or BACPAC requires an explicitly designated isolated local named SQL Server instance, Windows authentication, database creation and cleanup rights. SQL Server must be able to read the BAK. BACPAC also prompts for Microsoft's SqlPackage.exe. Each inspection and export performs a separate restore or import, runs CHECKDB and attempts to drop the newly created database. A failure or interruption may leave sensitive files or a temporary database behind. Check the logged DataBridge identifier on that instance. Never use production. Neither SQL Server flow has been tested against a live engine.
+- Desktop backup imports use a new private LocalDB instance per job. A missing engine starts Microsoft LocalDB setup. Accept installation only if you agree to the Microsoft terms. BACPAC imports also fetch Microsoft SqlPackage. Downloaded packages are checked against pinned SHA-256 hashes. The first run can require internet and installer approval. The engine stays installed. Only trusted single full backups compatible with the installed engine are supported. LocalDB is not a security sandbox. Cleanup is attempted even on error, but a crash may leave data on disk.
+
+## Category folders
+
+The GUI suggests categories from names. Inspect to search, choose a group and use Only shown, Add shown or Remove shown. File selected table under changes a suggestion. Direct export includes all user tables. To supply private defaults, place a UTF-8 JSON object mapping full table names to supported category labels in Profiles beside the desktop executable. Use the backup filename including its extension followed by .json. Keep that directory private. Profiles apply to backup imports only.
+
+Open Index.html in the export folder to browse the output. Desktop type maps are in Metadata. Oversized Excel tables are retried as CSV and marked in the report. The CLI keeps the flat naming convention. Checksums cover data, type maps, report and any index. The checksum manifest itself requires separate trusted storage.
+
+## Additional testing
+
+Run python tests/categories.py with the CLI executable path to test category exports and oversized values. The SQL fixture harness is for a disposable LocalDB instance only. Synthetic test files should never contain production data.
 
 ## Additional import formats
 
@@ -28,7 +38,7 @@ Choose the destination parent in the desktop app and select **History & verify**
 
 ## Accuracy boundary
 
-The app independently decodes exported cells and compares their types and values to a second scan in the same SQLite transaction, including exact floating point bits. It also compares hashes. For imported sources this checks the intermediate database only. Compare against independent source counts and known values before relying on an import. No universal accuracy guarantee. Keep originals.
+The app independently decodes exported cells and compares their types and values to a second scan in the same SQLite transaction, including exact floating point bits. It also compares hashes. For imported sources the Rust check begins with the staged rows. SQL backup imports also compare the staged rows to a second SQL read, using the same formatting for some scalar types. Changed scan order can cause rejection. Checks cover exported SELECT * values, not SQL Server objects, hidden columns or original data types. Compare against independent source counts and known values before relying on an import. No universal accuracy guarantee. Keep originals.
 
 ## Command line
 

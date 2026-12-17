@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "databridge"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -220,6 +220,7 @@ dependencies = [
  "rust_xlsxwriter",
  "serde_json",
  "sha2",
+ "sqlparser",
  "tempfile",
  "zeroize",
  "zip 2.4.2",
@@ -767,6 +768,15 @@ name = "smallvec"
 version = "1.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
+
+[[package]]
+name = "sqlparser"
+version = "0.53.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05a528114c392209b3264855ad491fcce534b94a38771b0a0b97a79379275ce8"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "subtle"

@@ -65,9 +65,9 @@ fn verify(
 ) -> Result<()> {
     let mut types = BufReader::new(File::open(map)?).lines();
     let mut h = Sha256::new();
-    let mut n = 0;
+    let mut n = 0u64;
     let mut check = |fields: Vec<String>| -> Result<()> {
-        if n % 2048 == 0 {
+        if n.is_multiple_of(2048) {
             crate::checkpoint()?;
         }
         let tags = types.next().context("Missing type map row")??;
@@ -115,16 +115,30 @@ fn verify(
     };
     if xlsx {
         let mut book: Xlsx<_> = open_workbook(path)?;
-        let range = book.worksheet_range("Data")?;
-        for row in range.rows() {
-            check(
-                row.iter()
-                    .map(|cell| match cell {
-                        Data::String(s) => Ok(s.clone()),
-                        _ => anyhow::bail!("Unexpected Excel cell type"),
-                    })
-                    .collect::<Result<_>>()?,
-            )?;
+        let names = book.sheet_names().to_vec();
+        ensure!(!names.is_empty(), "Missing worksheets");
+        for (idx, name) in names.iter().enumerate() {
+            let range = book.worksheet_range(name)?;
+            ensure!(range.height() > 0, "Empty worksheet");
+            for (j, row) in range.rows().enumerate() {
+                if idx > 0 && j == 0 {
+                    ensure!(
+                        row.len() == headers.len()
+                            && row.iter().zip(headers).all(|(cell, s)| cell
+                                == &Data::String(encode(ValueRef::Text(s.as_bytes())).1)),
+                        "Repeated worksheet header mismatch"
+                    );
+                    continue;
+                }
+                check(
+                    row.iter()
+                        .map(|cell| match cell {
+                            Data::String(s) => Ok(s.clone()),
+                            _ => anyhow::bail!("Unexpected Excel cell type"),
+                        })
+                        .collect::<Result<_>>()?,
+                )?;
+            }
         }
     } else {
         for record in csv::ReaderBuilder::new()
@@ -164,11 +178,13 @@ pub fn table(db: &Connection, name: &str, dir: &Path, id: usize, xlsx: bool) -> 
     let width = cols.len();
     let mut rows = stmt.query([])?;
     let mut book = Workbook::new();
-    let mut sheet = if xlsx {
-        Some(book.add_worksheet_with_constant_memory().set_name("Data")?)
-    } else {
-        None
-    };
+    let mut sheets = 0usize;
+    let mut sheet_row = 0usize;
+    let header = cols
+        .iter()
+        .map(|s| encode(ValueRef::Text(s.as_bytes())).1)
+        .collect::<Vec<_>>();
+    let header_size = header.iter().map(String::len).sum::<usize>();
     let mut csv = if xlsx {
         None
     } else {
@@ -195,29 +211,50 @@ pub fn table(db: &Connection, name: &str, dir: &Path, id: usize, xlsx: bool) -> 
             break;
         };
         row_hash(&mut hash, &tags, &fields)?;
-        if n % 2048 == 0 {
+        if n.is_multiple_of(2048) {
             crate::checkpoint()?;
         }
-        if n > 0 && n % 100000 == 0 {
+        if n > 0 && n.is_multiple_of(100000) {
             println!("{n} rows written");
         }
         writeln!(tags_out, "{tags}")?;
         if let Some(ref mut w) = csv {
             w.write_record(&fields)?
         }
-        if let Some(ref mut w) = sheet {
-            bytes += fields.iter().map(String::len).sum::<usize>();
+        if xlsx {
+            let size = fields.iter().map(String::len).sum::<usize>();
+            if n == 0 || (sheet_row + 1) * width > 1_000_000 || bytes + size > 64 * 1024 * 1024 {
+                sheets += 1;
+                let w = book.add_worksheet_with_constant_memory();
+                w.set_name(if sheets == 1 {
+                    "Data".to_owned()
+                } else {
+                    format!("Data_{sheets}")
+                })?;
+                sheet_row = 0;
+                bytes = 0;
+                if n != 0 {
+                    for (j, s) in header.iter().enumerate() {
+                        w.write_string(0, j as u16, s)?;
+                    }
+                    sheet_row = 1;
+                    bytes = header_size;
+                }
+            }
             ensure!(
-                (n + 1) * width as u64 <= 1_000_000 && bytes <= 64 * 1024 * 1024,
-                "Excel verification capacity exceeded. Choose CSV."
+                bytes + size <= 64 * 1024 * 1024,
+                "Record too large for Excel verification"
             );
+            let w = book.worksheet_from_index(sheets - 1)?;
             for (j, s) in fields.iter().enumerate() {
                 ensure!(
                     s.encode_utf16().count() <= 32767,
                     "Excel cell too long. Choose CSV."
                 );
-                w.write_string(n as u32, j as u16, s)?;
+                w.write_string(sheet_row as u32, j as u16, s)?;
             }
+            bytes += size;
+            sheet_row += 1;
         }
         n += 1;
     }
@@ -234,7 +271,7 @@ pub fn table(db: &Connection, name: &str, dir: &Path, id: usize, xlsx: bool) -> 
     verify(Some(&mut second), &cols, &path, &map, xlsx, &digest, n)?;
     println!("  {file}   {} rows verified", n - 1);
     Ok(
-        json!({"table":name,"file":file,"columns":cols,"rows":n-1,"typed_sha256":digest,"types":map.file_name().unwrap().to_str()}),
+        json!({"table":name,"file":file,"columns":cols,"rows":n-1,"worksheets":sheets,"typed_sha256":digest,"types":map.file_name().unwrap().to_str()}),
     )
 }
 

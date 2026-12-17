@@ -40,10 +40,14 @@ static class Drivers {
    foreach(var job in jobs){
     log("Reading "+job[0]);
     using(var cmd=db.CreateCommand()){
-     cmd.CommandText="SELECT * FROM "+job[1];cmd.CommandTimeout=300;
+     cmd.CommandTimeout=300;
+     cmd.CommandText="SELECT "+(db is SqlConnection?"COUNT_BIG(*)":"COUNT(*)")+" FROM "+job[1];
+     long expected=Convert.ToInt64(cmd.ExecuteScalar()), actual=0;
+     cmd.CommandText="SELECT * FROM "+job[1];
      using(var r=cmd.ExecuteReader()){
       writer.WriteLine(json.Serialize(new[]{job[0]}.Concat(Enumerable.Range(0,r.FieldCount).Select(i=>r.GetName(i))).ToArray()));
-      while(r.Read())writer.WriteLine(json.Serialize(Enumerable.Range(0,r.FieldCount).Select(i=>Cell(r.GetValue(i))).ToArray()));
+      while(r.Read()){actual++;writer.WriteLine(json.Serialize(Enumerable.Range(0,r.FieldCount).Select(i=>Cell(r.GetValue(i))).ToArray()));}
+      if(actual!=expected)throw new Exception("Driver row count mismatch for "+job[0]);
       writer.WriteLine("end");
      }
     }

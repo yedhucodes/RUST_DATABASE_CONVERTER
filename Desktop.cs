@@ -72,11 +72,41 @@ class Desktop{
    return preview;
   }
  }
+ async Task History(){
+  if(busy)return;
+  try{
+   var picker=new Window{Owner=w,Title="Exports in destination folder",Width=680,Height=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+   var panel=new DockPanel{Margin=new Thickness(18)};
+   var list=new ListBox();
+   var verify=new Button{Content="Check selected export",Margin=new Thickness(0,12,0,0),Padding=new Thickness(12),IsEnabled=false};
+   var hint=new TextBlock{Text="Checks file hashes against the saved manifest. This does not re-read the source.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12)};
+   DockPanel.SetDock(hint,Dock.Top);DockPanel.SetDock(verify,Dock.Bottom);
+   panel.Children.Add(hint);panel.Children.Add(verify);panel.Children.Add(list);picker.Content=panel;
+   foreach(string dir in Directory.EnumerateDirectories(dest.Text).Where(x=>File.Exists(Path.Combine(x,"checksums.json"))).OrderByDescending(x=>Directory.GetLastWriteTimeUtc(x))){
+    list.Items.Add(new ListBoxItem{Content=Path.GetFileName(dir),Tag=dir,Padding=new Thickness(8)});
+   }
+   if(list.Items.Count==0)hint.Text="No exports with saved checksums in "+dest.Text+". Choose the parent folder of a v0.3 export.";
+   list.SelectionChanged+=(sender,evt)=>verify.IsEnabled=list.SelectedItem!=null;
+   verify.Click+=(sender,evt)=>picker.DialogResult=true;
+   if(picker.ShowDialog()!=true)return;
+   string selected=(string)((ListBoxItem)list.SelectedItem).Tag;
+   log.Clear();Note("Checking "+selected);
+   busy=true;stop=false;flag=Path.Combine(folder,Guid.NewGuid().ToString("N")+".stop");
+   Btn("Cancel").Visibility=Visibility.Visible;Btn("History").IsEnabled=false;Btn("Convert").IsEnabled=false;Get<Grid>("Editor").IsEnabled=false;
+   bar.IsIndeterminate=true;
+   await Task.Run(()=>Call("--verify "+Q(selected),""));
+   bar.Value=100;
+  }catch(Exception ex){Note("Check failed - "+ex.Message);bar.Value=0;}
+  finally{
+   busy=false;bar.IsIndeterminate=false;Btn("History").IsEnabled=true;Btn("Convert").IsEnabled=true;
+   Btn("Cancel").Visibility=Visibility.Collapsed;Get<Grid>("Editor").IsEnabled=true;
+  }
+ }
  async Task Run(bool inspect){
   if(busy)return;
   string[] paths=inspect?new[]{files.SelectedItem as string}:files.Items.Cast<string>().ToArray();
   if(paths.Length==0||paths[0]==null){Note("Add a source first.");return;}
-  busy=true;stop=false;flag=Path.Combine(folder,Guid.NewGuid().ToString("N")+".stop");Btn("Cancel").Visibility=Visibility.Visible;Get<Grid>("Editor").IsEnabled=false;Btn("Convert").IsEnabled=false;
+  Btn("History").IsEnabled=false;busy=true;stop=false;flag=Path.Combine(folder,Guid.NewGuid().ToString("N")+".stop");Btn("Cancel").Visibility=Visibility.Visible;Get<Grid>("Editor").IsEnabled=false;Btn("Convert").IsEnabled=false;
   bar.IsIndeterminate=true;log.Clear();
   int ok=0,attempted=0;
   try{
@@ -117,14 +147,14 @@ class Desktop{
       choices[file]=json.Deserialize<TableInfo[]>(preview).Select(t=>new CheckBox{Content=t.name,IsChecked=true,Tag=t,Padding=new Thickness(4),ToolTip=t.name}).ToList();
       ShowTables();Note(choices[file].Count+" tables found.");
      }else{Btn("Open").IsEnabled=true;Note("Saved "+output);}
-     if(driver||new[]{".sql",".csv",".tsv",".psv",".bridge",".bac",".dat",".bin"}.Contains(ext))Note("Checks cover imported rows only. Original source fidelity is unverified.");
+     if(driver||new[]{".sql",".mysql",".pgsql",".pgcopy",".xlsx",".xls",".csv",".tsv",".psv",".bridge",".bac",".dat",".bin"}.Contains(ext))Note("Checks cover imported rows only. Original source fidelity is unverified.");
      ok++;
     }catch(Exception ex){Note("Failed • "+ex.Message);}
     finally{try{Directory.Delete(tmp,true);}catch{Note("Could not clear temporary folder "+tmp);}}
    }
   }catch(Exception ex){Note(ex.Message);}
   finally{
-   busy=false;Btn("Cancel").Visibility=Visibility.Collapsed;Get<Grid>("Editor").IsEnabled=true;Btn("Convert").IsEnabled=true;bar.IsIndeterminate=false;bar.Value=100.0*ok/paths.Length;
+   Btn("History").IsEnabled=true;busy=false;Btn("Cancel").Visibility=Visibility.Collapsed;Get<Grid>("Editor").IsEnabled=true;Btn("Convert").IsEnabled=true;bar.IsIndeterminate=false;bar.Value=100.0*ok/paths.Length;
    status.Text=ok+" of "+paths.Length+(inspect?" inspected":" exported")+"   •   "+(attempted-ok)+" incomplete   /   "+(paths.Length-attempted)+" skipped";
   }
  }
@@ -148,6 +178,7 @@ class Desktop{
   Btn("Clear").Click+=(s,e)=>{files.Items.Clear();choices.Clear();password.Clear();ShowTables();status.Text="Queue cleared";};
   Btn("Connect").Click+=(s,e)=>{string dsn=Microsoft.VisualBasic.Interaction.InputBox("Name of an existing 64-bit read-only ODBC data source. Use a stable snapshot. Only driver output can be verified.","Add ODBC source");if(dsn!="")Add(new[]{"ODBC:"+dsn});};
   Btn("Browse").Click+=(s,e)=>{using(var dlg=new Forms.FolderBrowserDialog()){if(dlg.ShowDialog()==Forms.DialogResult.OK)dest.Text=dlg.SelectedPath;}};
+  Btn("History").Click+=async(s,e)=>await History();
   Btn("Open").Click+=(s,e)=>Process.Start("explorer.exe",Q(dest.Text));
   Btn("Cancel").Click+=(s,e)=>{stop=true;File.WriteAllText(flag,"");Note("Stopping at the next checkpoint. Driver operations may need to finish.");};
   Btn("Inspect").Click+=async(s,e)=>await Run(true);
@@ -171,6 +202,8 @@ class Desktop{
      if(tables.Items.Count!=1||Get<DataGrid>("Preview").Items.Count!=1)throw new Exception(log.Text);
      await Run(false);
      if(Directory.GetFiles(folder,"verification.json",SearchOption.AllDirectories).Length!=1)throw new Exception(log.Text);
+     string receipt=Directory.GetFiles(folder,"checksums.json",SearchOption.AllDirectories).Single();
+     await Task.Run(()=>Call("--verify "+Q(Path.GetDirectoryName(receipt)),""));
      if(args.Length>2){
  Add(new[]{Path.GetFullPath(args[2])});await Run(true);
  if(tables.Items.Count==0)throw new Exception(log.Text);

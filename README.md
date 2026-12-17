@@ -1,4 +1,4 @@
-# DataBridge 0.2 for Windows x64
+# DataBridge 0.3 for Windows x64
 
 ## Desktop application
 
@@ -9,11 +9,22 @@ For encrypted ZIP files enter the known password before inspection and export. C
 ## Coverage
 
 - SQLite and single-database ZIP files use the native reader. Unencrypted single-database 7Z, TAR and GZip were also tested with 7-Zip installed under C:\Program Files\7-Zip. RAR uses that path but has no fixture test.
-- CSV, TSV and PSV use UTF-8, a unique nonblank header and text values. The CSV parser can accept irregular quoting and skips blank lines. Check imported row counts against your source.
+- CSV, TSV and PSV use UTF-8, a unique nonblank header and text values. Malformed quotes and blank records are rejected. Quote an empty single-column field. Check imported row counts against your source.
 - SQL files require SQLite semantics and a UTF-8 dump under 128 MiB. Imports run in a temporary database with an authorizer restricting operations. Use only trusted SQLite scripts. Other SQL dialects may parse differently and lose information. Use native engines for those.
 - For known fixed-width BAC, DAT or BIN files place a matching layout beside the file. For example, ledger.bac with ledger.layout.json containing [["code",3,"text"],["payload",8,"bytes"]] reads repeating 11-byte records. No header, delimiters or padding removal. Text is UTF-8. A supplied layout takes precedence over signature detection. An incorrect layout can produce incorrect rows.
 - GUI only. DBF preview was tested using a simple dBASE file. Access and DBF require matching x64 Microsoft ODBC drivers. Connect via ODBC accepts an existing named DSN configured for read-only access. MySQL, Firebird, PostgreSQL and other servers require compatible drivers and a consistent database snapshot. DSN compatibility and Access have not been verified. Drivers may omit objects, convert values or lack transaction consistency. Scalar values become invariant text, binary stays binary and NULL stays NULL.
 - Experimental GUI only. A single full BAK or BACPAC requires an explicitly designated isolated local named SQL Server instance, Windows authentication, database creation and cleanup rights. SQL Server must be able to read the BAK. BACPAC also prompts for Microsoft's SqlPackage.exe. Each inspection and export performs a separate restore or import, runs CHECKDB and attempts to drop the newly created database. A failure or interruption may leave sensitive files or a temporary database behind. Check the logged DataBridge identifier on that instance. Never use production. Neither SQL Server flow has been tested against a live engine.
+
+## Additional import formats
+
+- Use .mysql or .pgsql for UTF-8 files up to 32 MiB consisting exclusively of INSERT INTO statements with explicit column names and literal VALUES tuples. Keep the column order consistent and use unqualified table names. Numbers remain text, including decimal scale. SQL expressions, backslashes, executable comments and conflict clauses are unsupported. This extracts literals without applying database constraints or server-specific type conversion.
+- Use .pgcopy for UTF-8 PostgreSQL text blocks beginning with COPY public.orders (id, amount) FROM stdin; followed by tab-separated rows, then a line containing \. Use lowercase unquoted identifiers, \N for NULL and standard backslash escapes for control characters. Binary dumps, full pg_dump scripts and COPY options are unsupported.
+- XLSX and XLS input requires plain values and unique text headers on each sheet. Unsupported dates, formulas, errors and empty sheets stop the import. The reader uses the populated cell range and stored values. Formatting, external content, comments, styles and leading/trailing unused cells are outside the data model. Only use trusted workbooks that fit in memory.
+- Driver imports compare COUNT(*) with each result count. This can detect some concurrent changes but does not establish snapshot consistency.
+
+## Check an earlier export
+
+Choose the destination parent in the desktop app and select **History & verify**. This lists immediate subfolders containing checksums.json. The CLI equivalent is DataBridge.exe --verify "D:\Exports\store-01". The checker compares the export file set and SHA-256 hashes to the manifest. Keep a trusted copy of the manifest separately. Someone who replaces the manifest and files together can defeat this check.
 
 ## Accuracy boundary
 
@@ -38,7 +49,7 @@ ZIP supports one file up to 4 GiB uncompressed with stored or deflated data. AES
 
 Each ordinary user table gets its own file. The report maps numbered filenames to source names. Virtual and shadow tables cause rejection. Views, indexes, triggers, implicit row IDs, SQLite internal tables, relationships and full database reconstruction are outside this release.
 
-Excel stores values as text. Per table, the pilot caps Excel at one million cells including headers, 64 MiB of encoded field data and 32,767 UTF-16 units per cell. Verification loads a worksheet into memory. Use CSV for larger tables. Import CSV as UTF-8 text with automatic type detection and formula evaluation disabled. Opening or resaving CSV in spreadsheet software may change values.
+Excel stores values as text. Excel continues on a new worksheet with repeated headers at one million cells or 64 MiB of encoded field data per sheet. Type maps use one header per table. The limit per cell is 32,767 UTF-16 units. Verification loads a worksheet into memory. Use CSV for larger tables. Import CSV as UTF-8 text with automatic type detection and formula evaluation disabled. Opening or resaving CSV in spreadsheet software may change values.
 
 ## Verification and decoding
 
@@ -60,6 +71,8 @@ Use Rust stable with Windows MSVC build tools. From this source directory run ca
 
 Run build.ps1 in the source directory with the Windows .NET Framework 4.x compiler available. The script builds the worker and emits DataBridge-Desktop.exe in the parent directory. Run the executable with --test and no other arguments to run a hidden GUI preview/export test. Run extended.py with the CLI path for staged imports, archives, selection, SQL restrictions and typed edge cases.
 
+Run python regression.py path/to/databridge.exe --large for literal SQL, PostgreSQL COPY, Excel import, CSV error handling, cancellation, checksum corruption and a 1,000,002-row Excel split test.
+
 ## Outstanding work
 
-Qualify SQL restores, DSNs, Access and RAR on representative fixtures before production use. Add independent vendor import reconciliation, proprietary ERP adapters, native non-SQLite dump readers, backup chain handling, larger Excel splitting, restartable jobs, persistent history and a signed installer. No password cracking is included.
+Qualify SQL restores, DSNs, Access and RAR on representative fixtures before production use. Add independent vendor import reconciliation, proprietary ERP adapters, full vendor dump readers, backup chain handling, restartable jobs and a signed installer. No password cracking is included.

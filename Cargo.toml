@@ -1,6 +1,6 @@
 [package]
 name="databridge"
-version="0.2.0"
+version="0.3.0"
 edition="2021"
 
 [dependencies]
@@ -16,3 +16,4 @@ rust_xlsxwriter={version="0.90",features=["constant_memory"]}
 calamine="0.30"
 rpassword="7"
 zeroize="1"
+sqlparser = { version = "0.53", default-features = false, features = ["std"] }

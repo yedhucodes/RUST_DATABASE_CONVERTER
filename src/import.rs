@@ -18,7 +18,7 @@ fn quote(s: &str) -> Result<String> {
     );
     Ok(format!("\"{}\"", s.replace('"', "\"\"")))
 }
-fn create(db: &Connection, name: &str, cols: &[String]) -> Result<String> {
+pub(crate) fn create(db: &Connection, name: &str, cols: &[String]) -> Result<String> {
     let name = quote(name)?;
     let names = cols.iter().map(|s| quote(s)).collect::<Result<Vec<_>>>()?;
     db.execute(&format!("CREATE TABLE {name} ({})", names.join(",")), [])?;
@@ -33,6 +33,9 @@ pub fn stage(p: &Path, dir: &Path, kind: &str) -> Result<std::path::PathBuf> {
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA max_page_count=2097152;")?;
     db.progress_handler(50000, Some(|| crate::checkpoint().is_err()));
     match kind {
+        "pgcopy" => crate::sources::copy(&db, p)?,
+        "xlsx" | "xls" => crate::sources::workbook(&db, p)?,
+        "mysql" | "pgsql" => crate::literals::load(&db, p, kind)?,
         "bac" | "dat" | "bin" => {
             let spec: Vec<(String, usize, String)> =
                 serde_json::from_slice(&fs::read(p.with_extension("layout.json"))?)?;
@@ -149,6 +152,7 @@ pub fn stage(p: &Path, dir: &Path, kind: &str) -> Result<std::path::PathBuf> {
                 "psv" => b'|',
                 _ => b',',
             };
+            validate_delimited(p, delimiter)?;
             let mut reader = csv::ReaderBuilder::new()
                 .delimiter(delimiter)
                 .from_path(p)?;
@@ -166,4 +170,58 @@ pub fn stage(p: &Path, dir: &Path, kind: &str) -> Result<std::path::PathBuf> {
         }
     }
     Ok(dest)
+}
+
+// Reject records the permissive CSV reader could silently repair or skip.
+fn validate_delimited(path: &Path, sep: u8) -> Result<()> {
+    use std::io::Read;
+    let mut r = BufReader::new(File::open(path)?);
+    if r.fill_buf()?.starts_with(&[239, 187, 191]) {
+        r.consume(3)
+    }
+    let (mut quoted, mut closed, mut start, mut content, mut cr) =
+        (false, false, true, false, false);
+    for (i, b) in r.bytes().enumerate() {
+        if i % 131072 == 0 {
+            crate::checkpoint()?;
+        }
+        let c = b?;
+        if cr {
+            cr = false;
+            if c == b'\n' {
+                continue;
+            }
+        }
+        if quoted {
+            if c == b'"' {
+                quoted = false;
+                closed = true;
+            }
+            continue;
+        }
+        if c == b'\n' || c == b'\r' {
+            ensure!(content, "Blank record near byte {i}. Quote empty fields.");
+            cr = c == b'\r';
+            content = false;
+            start = true;
+            closed = false;
+            continue;
+        }
+        content = true;
+        if c == sep {
+            start = true;
+            closed = false;
+            continue;
+        }
+        if c == b'"' {
+            ensure!(start || closed, "Unexpected quote near byte {i}");
+            quoted = true;
+            closed = false;
+        } else {
+            ensure!(!closed, "Trailing data after quote near byte {i}");
+        }
+        start = false;
+    }
+    ensure!(!quoted, "Unterminated quoted field");
+    Ok(())
 }

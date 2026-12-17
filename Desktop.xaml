@@ -9,12 +9,12 @@
 </Window.Resources>
 <DockPanel Background="#F3F5F9">
 <Border DockPanel.Dock="Top" Background="#132442" Padding="26,17">
-<DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#91E5D2" VerticalAlignment="Center" Text="●   Desktop edition     /     v0.2"/>
+<DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#91E5D2" VerticalAlignment="Center" Text="●   Desktop edition     /     v0.3"/>
 <TextBlock FontSize="23" FontWeight="Bold" Foreground="White"><Run Foreground="#74DECE">⇄&#160;&#160;</Run>DataBridge<Run Foreground="#9FB2D1" FontSize="15" FontWeight="Normal">&#160;&#160;&#160;/&#160;&#160;Database converter</Run></TextBlock></DockPanel></Border>
 <Border DockPanel.Dock="Bottom" Background="White" Padding="26,16">
 <DockPanel>
 <Button Name="Convert" DockPanel.Dock="Right" Background="#215DDB" Foreground="White" FontSize="15" Padding="26,12" Content="Export files  →"/>
-<Button Name="Cancel" DockPanel.Dock="Right" Content="Stop" Margin="0,0,12,0" Visibility="Collapsed"/><Button Name="Open" DockPanel.Dock="Right" Margin="0,0,12,0" Content="Open folder" IsEnabled="False"/>
+<Button Name="Cancel" DockPanel.Dock="Right" Content="Stop" Margin="0,0,12,0" Visibility="Collapsed"/><Button Name="History" DockPanel.Dock="Right" Content="History &amp; verify" Margin="0,0,12,0"/><Button Name="Open" DockPanel.Dock="Right" Margin="0,0,12,0" Content="Open folder" IsEnabled="False"/>
 <StackPanel Margin="0,0,24,0" VerticalAlignment="Center"><TextBlock Name="Status" Text="Choose a file or drop it anywhere in this window." TextTrimming="CharacterEllipsis"/><ProgressBar Name="Progress" Margin="0,9,0,0" Foreground="#0C9486" Height="5" BorderThickness="0"/></StackPanel>
 </DockPanel></Border>
 <Grid Margin="22" Name="Editor"><Grid.ColumnDefinitions><ColumnDefinition Width="306"/><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -44,5 +44,5 @@
 <Border Name="Empty" Grid.ColumnSpan="2" Background="#F7F9FD" CornerRadius="9" Padding="24">
 <StackPanel VerticalAlignment="Center"><TextBlock Text="▦" HorizontalAlignment="Center" Foreground="#2461CA" FontSize="43"/><TextBlock Text="Explore your data" FontWeight="SemiBold" FontSize="19" HorizontalAlignment="Center" Margin="0,10"/><TextBlock Text="Select a source and click Inspect source to preview up to eight rows per table." TextWrapping="Wrap" TextAlignment="Center" MaxWidth="335" Foreground="#556883"/></StackPanel></Border>
 </Grid></DockPanel></Border>
-<Border Grid.Row="1" Style="{StaticResource card}" Margin="0,16,0,0" Padding="18,12"><DockPanel><TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Activity" Margin="0,0,0,5"/><TextBox Name="Log" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Foreground="#425574" VerticalScrollBarVisibility="Auto" Padding="0" FontSize="13" Text="SQLite, ZIP, SQLite SQL, CSV, TSV and PSV. 7Z and RAR use 7-Zip. Access and DBF use local drivers. SQL Server backup imports require an isolated instance."/></DockPanel></Border>
+<Border Grid.Row="1" Style="{StaticResource card}" Margin="0,16,0,0" Padding="18,12"><DockPanel><TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Activity" Margin="0,0,0,5"/><TextBox Name="Log" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Foreground="#425574" VerticalScrollBarVisibility="Auto" Padding="0" FontSize="13" Text="SQLite, ZIP, SQLite SQL, .mysql and .pgsql INSERT lists, CSV, TSV and PSV. 7Z and RAR use 7-Zip. Access and DBF use local drivers. SQL Server backup imports require an isolated instance."/></DockPanel></Border>
 </Grid></Grid></DockPanel></Window>

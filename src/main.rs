@@ -1,7 +1,10 @@
 mod archive;
+mod audit;
 mod export;
 mod import;
 mod input;
+mod literals;
+mod sources;
 use anyhow::{ensure, Context, Result};
 use rusqlite::{Connection, OpenFlags};
 use std::{
@@ -25,7 +28,10 @@ fn ask(label: &str) -> Result<String> {
     Ok(s.trim().trim_matches('"').to_owned())
 }
 fn run(args: Vec<String>) -> Result<()> {
-    println!("DataBridge 0.2   |   Data to CSV or Excel");
+    println!("DataBridge 0.3   |   Data to CSV or Excel");
+    if args.len() == 2 && args[0] == "--verify" {
+        return audit::check(std::path::Path::new(&args[1]));
+    }
     let path = PathBuf::from(match args.first() {
         Some(p) => p.clone(),
         None => ask("Drop a database here and press Enter: ")?,
@@ -62,7 +68,20 @@ fn run(args: Vec<String>) -> Result<()> {
         .to_lowercase();
     let layout = path.with_extension("layout.json");
     let fixed = matches!(ext.as_str(), "bac" | "dat" | "bin") && layout.is_file();
-    let staged = fixed || matches!(ext.as_str(), "sql" | "csv" | "tsv" | "psv" | "bridge");
+    let staged = fixed
+        || matches!(
+            ext.as_str(),
+            "sql"
+                | "csv"
+                | "tsv"
+                | "psv"
+                | "mysql"
+                | "pgsql"
+                | "pgcopy"
+                | "xlsx"
+                | "xls"
+                | "bridge"
+        );
     let source = if matches!(ext.as_str(), "7z" | "rar" | "tar" | "gz") {
         archive::extract(&path, scratch.path())?
     } else if staged {
@@ -145,10 +164,11 @@ fn run(args: Vec<String>) -> Result<()> {
     fs::write(
         stage.path().join("verification.json"),
         serde_json::to_vec_pretty(
-            &serde_json::json!({"status":"typed read-back matched","source":if staged{ext.as_str()}else{"SQLite"},"scope":if staged{"staged records only, original import unverified"}else{"selected SQLite rows"},"version":2,"tables":report}),
+            &serde_json::json!({"status":"typed read-back matched","source":if staged{ext.as_str()}else{"SQLite"},"scope":if staged{"staged records only, original import unverified"}else{"selected SQLite rows"},"version":3,"tables":report}),
         )?,
     )?;
     checkpoint()?;
+    audit::seal(stage.path())?;
     fs::rename(stage.path(), &out)?;
     println!("Export saved in {}", out.display());
     Ok(())
